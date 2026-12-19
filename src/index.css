@@ -1,0 +1,101 @@
+:root {
+  --purple-900: #4f006e;
+  --purple-800: #7400a1;
+  --purple-700: #9800d4;
+  --purple-600: #b908ff;
+  --purple-500: #c83bff;
+  --purple-400: #d66eff;
+
+  --ink-950: #000000;
+  --ink-900: #060008;
+  --ink-800: #2a003b;
+
+  --radius: 0px;
+  --font-mono:
+    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  color-scheme: dark;
+
+  --brand: var(--purple-900);
+  --bg: var(--ink-900);
+  --bg-deep: var(--ink-950);
+  --surface: var(--ink-800);
+  --surface-2: #3a0052;
+  --text: #f6edfa;
+  --muted: #b9a3c6;
+  --border: #3d1054;
+
+  --accent: var(--purple-600);
+  --accent-hover: var(--purple-500);
+  --accent-text: var(--purple-400);
+  --accent-soft: var(--purple-900);
+  --on-accent: #ffffff;
+
+  --income: #4ade80;
+  --expense: #fb7185;
+  --warning: #fbbf24;
+
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+
+  font-family: var(--font-mono);
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+
+    --bg: #faf7fd;
+    --bg-deep: #f1e8f8;
+    --surface: #ffffff;
+    --surface-2: #f6eefb;
+    --text: #1c0028;
+    --muted: #6d5a78;
+    --border: #e6d5f0;
+
+    --accent: var(--purple-800);
+    --accent-hover: var(--purple-700);
+    --accent-text: var(--purple-800);
+    --accent-soft: #f3e6fa;
+    --on-accent: #ffffff;
+
+    --income: #15803d;
+    --expense: #be123c;
+    --warning: #a16207;
+  }
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+}
+
+#root {
+  min-height: 100svh;
+}
+
+h1 {
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin: 0 0 0.5rem;
+}
+
+p {
+  margin: 0;
+  color: var(--muted);
+}
