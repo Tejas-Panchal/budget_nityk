@@ -47,9 +47,13 @@ summary.get("/", (c) => {
   const balance = db
     .query(
       `SELECT
-      (SELECT COALESCE(SUM(opening_balance), 0)
-       FROM accounts WHERE archived = 0)
-      AS total`,
+       (SELECT COALESCE(SUM(opening_balance), 0)
+        FROM accounts WHERE archived = 0)
+       + (SELECT COALESCE(SUM(amount), 0)
+          FROM transactions WHERE type = 'income')
+       - (SELECT COALESCE(SUM(amount), 0)
+          FROM transactions WHERE type = 'expense')
+     AS total`,
     )
     .get() as TotalRow;
 

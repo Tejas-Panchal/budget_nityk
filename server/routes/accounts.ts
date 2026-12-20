@@ -6,10 +6,41 @@ type AccountRow = {
   name: string;
   type: "cash" | "bank" | "savings" | "credit";
   openingBalance: number;
+  balance: number;
   color: string;
   sortOrder: number;
   createdAt: string;
 };
+
+const SELECT_ACCOUNT = `
+  SELECT
+    a.id,
+    a.name,
+    a.type,
+    a.opening_balance AS openingBalance,
+    a.color,
+    a.sort_order AS sortOrder,
+    a.created_at AS createdAt,
+    a.opening_balance
+      + COALESCE((
+          SELECT SUM(t.amount) FROM transactions t
+          WHERE t.account_id = a.id AND t.type = 'income'
+        ), 0)
+      - COALESCE((
+          SELECT SUM(t.amount) FROM transactions t
+          WHERE t.account_id = a.id AND t.type = 'expense'
+        ), 0)
+      - COALESCE((
+          SELECT SUM(t.amount) FROM transactions t
+          WHERE t.account_id = a.id AND t.type = 'transfer'
+        ), 0)
+      + COALESCE((
+          SELECT SUM(t.amount) FROM transactions t
+          WHERE t.to_account_id = a.id AND t.type = 'transfer'
+        ), 0)
+      AS balance
+  FROM accounts a
+`;
 
 const accounts = new Hono();
 
@@ -17,8 +48,7 @@ const accounts = new Hono();
 accounts.get("/", (c) => {
   const rows = db
     .query(
-      `SELECT id, name, type, opening_balance AS openingBalance, color, sort_order AS sortOrder, created_at AS createdAt
-    FROM accounts
+      `${SELECT_ACCOUNT}
     WHERE archived = 0
     ORDER BY sort_order, name`,
     )
@@ -32,11 +62,7 @@ accounts.get("/:id", (c) => {
   const id = c.req.param("id");
 
   const row = db
-    .query(
-      `SELECT id, name, type, opening_balance AS openingBalance, color, sort_order AS sortOrder, created_at AS createdAt
-    FROM accounts
-    WHERE id = ?`,
-    )
+    .query(`${SELECT_ACCOUNT} WHERE id = ?`)
     .get(id) as AccountRow | null;
 
   if (!row) {
