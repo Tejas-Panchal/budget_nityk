@@ -13,6 +13,7 @@ type AccountRow = {
 
 const accounts = new Hono();
 
+// GET all accounts
 accounts.get("/", (c) => {
   const rows = db
     .query(
@@ -26,6 +27,7 @@ accounts.get("/", (c) => {
   return c.json(rows);
 });
 
+// GET single account details
 accounts.get("/:id", (c) => {
   const id = c.req.param("id");
 

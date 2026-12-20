@@ -17,6 +17,7 @@ function nextMonthStart(month: string) {
   return `${nextYear}-${String(nextMonth).padStart(2, "0")}-01`;
 }
 
+// GET summary from selected month
 summary.get("/", (c) => {
   const month = c.req.query("month") ?? currentMonth();
 
@@ -48,10 +49,6 @@ summary.get("/", (c) => {
       `SELECT
       (SELECT COALESCE(SUM(opening_balance), 0)
        FROM accounts WHERE archived = 0)
-      + (SELECT COALESCE(SUM(amount), 0)
-         FROM transactions WHERE type = 'income')
-      - (SELECT COALESCE(SUM(amount), 0)
-         FROM transactions WHERE type = 'expense')
       AS total`,
     )
     .get() as TotalRow;

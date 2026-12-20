@@ -3,6 +3,7 @@ import { db } from "./db";
 import accounts from "./routes/accounts";
 import categories from "./routes/categories";
 import summary from "./routes/summary";
+import transactions from "./routes/transactions";
 
 const app = new Hono();
 
@@ -16,6 +17,7 @@ app.get("/api/ping", (c) => c.json({ pong: true }));
 app.route("/api/accounts", accounts);
 app.route("/api/categories", categories);
 app.route("/api/summary", summary);
+app.route("/api/transactions", transactions);
 
 app.get("/api/settings", (c) => {
   const rows = db.query("SELECT key, value FROM settings").all() as {

@@ -1,10 +1,6 @@
-export function formatMoney(
-  minorUnits: number,
-  currency: string,
-  locale: string,
-) {
+export function formatMoney(amount: number, currency: string, locale: string) {
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
-  }).format(minorUnits / 100);
+  }).format(amount);
 }

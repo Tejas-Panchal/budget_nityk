@@ -19,9 +19,10 @@ export default function MonthPicker({
   const [viewYear, setViewYear] = useState(year);
   const wrapper = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (open) setViewYear(year);
-  }, [open, year]);
+  function toggle() {
+    if (!open) setViewYear(year);
+    setOpen((value) => !value);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -60,7 +61,7 @@ export default function MonthPicker({
         className="month-picker-trigger"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={toggle}
       >
         {formatMonthLabel(month, locale)}
       </button>

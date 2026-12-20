@@ -12,6 +12,7 @@ type CategoryRow = {
 
 const categories = new Hono();
 
+// GET all categories
 categories.get("/", (c) => {
   const rows = db
     .query(
