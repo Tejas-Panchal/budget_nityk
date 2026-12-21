@@ -114,10 +114,10 @@ function parseInput(body: unknown): ValidationResult {
   }
 
   const amount = raw.amount;
-  if (typeof amount !== "number" || !Number.isInteger(amount) || amount <= 0) {
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
     return {
       ok: false,
-      error: "amount must be a positive integer in minor units",
+      error: "amount must be a positive number",
     };
   }
 
@@ -366,14 +366,15 @@ transactions.put("/:id", async (c) => {
 // DELETE single transaction using id
 transactions.delete("/:id", (c) => {
   const id = c.req.param("id");
+  const existing = getTransaction(id);
 
-  if (!getTransaction(id)) {
+  if (!existing) {
     return c.json({ error: "Transaction not found" }, 404);
   }
 
   db.run("DELETE FROM transactions WHERE id = ?", [id]);
 
-  return c.body(null, 204);
+  return c.json(existing);
 });
 
 export default transactions;

@@ -13,7 +13,7 @@ const migrations = [
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     type TEXT NOT NULL CHECK (type IN ('cash', 'bank', 'savings', 'credit')),
-    opening_balance INTEGER NOT NULL DEFAULT 0,
+    opening_balance REAL NOT NULL DEFAULT 0,
     color TEXT NOT NULL DEFAULT '#c084fc',
     archived INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
@@ -50,7 +50,7 @@ const migrations = [
     tag_id TEXT REFERENCES tags(id) ON DELETE SET NULL,
     to_account_id TEXT REFERENCES accounts(id) ON DELETE RESTRICT,
     type TEXT NOT NULL CHECK (type IN ('income', 'expense', 'transfer')),
-    amount INTEGER NOT NULL CHECK (amount > 0),
+    amount REAL NOT NULL CHECK (amount > 0),
     date TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -65,7 +65,7 @@ const migrations = [
     id TEXT PRIMARY KEY,
     category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
     month TEXT NOT NULL,
-    amount INTEGER NOT NULL CHECK (amount >= 0),
+    amount REAL NOT NULL CHECK (amount >= 0),
     UNIQUE (category_id, month)
   );
 

@@ -36,7 +36,10 @@ function App() {
         <main className="content">
           <Routes>
             <Route path="/" element={<Dashboard month={month} />} />
-            <Route path="/transactions" element={<Transactions />} />
+            <Route
+              path="/transactions"
+              element={<Transactions month={month} />}
+            />
             <Route path="/accounts" element={<Accounts />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<p>Page not found.</p>} />

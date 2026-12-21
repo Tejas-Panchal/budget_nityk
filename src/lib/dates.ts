@@ -11,3 +11,14 @@ export function formatMonthLabel(month: string, locale: string) {
     year: "numeric",
   }).format(new Date(year, monthNumber - 1, 1));
 }
+
+export function formatDateLabel(date: string, locale: string) {
+  const [year, month, day] = date.split("-").map(Number);
+
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(year, month - 1, day));
+}

@@ -62,6 +62,7 @@ export function seed(db: Database) {
     });
 
     insertAccount.run("acc-cash", "Cash", "cash", "#c084fc");
+    insertAccount.run("acc-bank", "Bank", "bank", "#c4827d");
 
     insertSetting.run("currency", "INR");
     insertSetting.run("locale", "en-IN");
