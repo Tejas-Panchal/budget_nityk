@@ -162,8 +162,22 @@
   cursor: pointer;
 }
 
-.month-picker-header button:hover {
+.month-picker-header > button:hover {
   color: var(--text);
+  border-color: var(--accent);
+}
+
+.month-picker-header .month-picker-year {
+  width: auto;
+  padding: 0 0.4rem;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.month-picker-header .month-picker-year:hover {
   border-color: var(--accent);
 }
 
@@ -171,6 +185,10 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 0.25rem;
+}
+
+.month-picker-grid.is-years {
+  grid-template-columns: repeat(2, 1fr);
 }
 
 .month-picker-grid button {
@@ -226,14 +244,16 @@
   z-index: 40;
   display: grid;
   place-items: center;
-  width: 3rem;
-  height: 3rem;
+  height: 2.75rem;
+  padding: 0 1rem;
   background: var(--accent);
   border: 1px solid var(--accent);
   color: var(--on-accent);
   font: inherit;
-  font-size: 1.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: 0 10px 28px rgb(0 0 0 / 0.45);
 }
@@ -255,10 +275,10 @@
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: rgb(0 0 0 / 0.6);
 }
 
 .dialog {
+  position: relative;
   width: min(34rem, 100%);
   max-height: calc(100svh - 2rem);
   overflow: auto;
@@ -271,31 +291,21 @@
 .dialog-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 1rem;
   margin-bottom: 1rem;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.dialog-header:active {
+  cursor: grabbing;
 }
 
 .dialog-header h2 {
   margin: 0;
   font-size: 1rem;
   font-weight: 600;
-}
-
-.dialog-header button {
-  width: 1.75rem;
-  height: 1.75rem;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  font: inherit;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.dialog-header button:hover {
-  color: var(--text);
-  border-color: var(--accent);
 }
 
 /* Form */
@@ -326,6 +336,82 @@
 
 .tx-form .full {
   grid-column: 1 / -1;
+}
+
+.tx-rows {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tx-amount-row {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr) 6rem
+    minmax(0, 1.5fr);
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.tx-amount-row.has-remove {
+  grid-template-columns:
+    minmax(0, 1fr) 6rem
+    minmax(0, 1.5fr) auto;
+}
+
+.tx-amount-row input,
+.tx-amount-row select {
+  width: 100%;
+  min-width: 0;
+}
+
+.tx-transfer {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tx-transfer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.tx-transfer-row input,
+.tx-transfer-row select,
+.tx-transfer-note {
+  width: 100%;
+  min-width: 0;
+}
+
+.tx-form .tx-add-row {
+  width: 100%;
+  padding: 0.4rem;
+  background: transparent;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.tx-form .tx-add-row:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.tx-form .tx-remove-row {
+  padding: 0.3rem 0.45rem;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.tx-form .tx-remove-row:hover:not(:disabled) {
+  color: var(--expense);
+  border-color: var(--expense);
 }
 
 .tx-form-actions {
@@ -359,6 +445,161 @@
 .tx-form button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* Date picker */
+.date-picker {
+  position: relative;
+}
+
+.tx-form .date-picker-trigger {
+  width: 100%;
+  text-align: left;
+}
+
+.tx-form .date-picker-popover {
+  position: fixed;
+  z-index: 80;
+  width: 17rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.5);
+}
+
+.date-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.tx-form .date-picker-popover .date-picker-header > button {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.tx-form .date-picker-popover .date-picker-header > button:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background: transparent;
+}
+
+.date-picker-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.date-picker-title span {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tx-form .date-picker-popover .date-picker-title button {
+  padding: 0.2rem 0.4rem;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tx-form .date-picker-popover .date-picker-title button:hover {
+  border-color: var(--accent);
+  background: transparent;
+}
+
+.date-picker-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: 0.25rem;
+}
+
+.date-picker-weekdays span {
+  padding: 0.25rem 0;
+  color: var(--muted);
+  font-size: 0.65rem;
+  text-align: center;
+}
+
+.date-picker-days,
+.date-picker-grid {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.date-picker-days {
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.date-picker-grid {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.25rem;
+}
+
+.date-picker-years {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.tx-form .date-picker-popover button {
+  padding: 0.4rem 0.25rem;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.tx-form .date-picker-popover button:hover {
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: transparent;
+}
+
+.tx-form .date-picker-popover button.is-outside {
+  opacity: 0.4;
+}
+
+.tx-form .date-picker-popover button.is-today {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.tx-form .date-picker-popover button.is-selected {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.date-picker-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.tx-form .date-picker-popover .date-picker-footer button {
+  padding: 0.25rem 0.5rem;
+  color: var(--accent);
+}
+
+.tx-form .date-picker-popover .date-picker-footer button:hover {
+  border-color: var(--accent);
+  background: transparent;
 }
 
 .tx-error {
@@ -396,11 +637,9 @@
 
 .tx-row {
   display: grid;
-  grid-template-columns:
-    minmax(6rem, 1fr) minmax(6rem, 1fr) minmax(8rem, 1.5fr)
-    auto auto;
+  grid-template-columns: minmax(0, 1fr) 8rem;
   gap: 0.75rem;
-  align-items: center;
+  align-items: start;
   padding: 0.5rem 0;
   border-bottom: 1px solid var(--border);
   font-size: 0.8rem;
@@ -410,10 +649,32 @@
   border-bottom: 0;
 }
 
-.tx-row > span {
+.tx-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.tx-line {
+  display: grid;
+  grid-template-columns:
+    minmax(6rem, 1fr) minmax(6rem, 1fr) minmax(8rem, 1.5fr)
+    10rem;
+  gap: 0.75rem;
+  align-items: center;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.tx-line > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tx-line > .tx-amount {
+  overflow: visible;
 }
 
 .tx-note {
@@ -428,17 +689,22 @@
 
 .tx-actions {
   display: flex;
+  align-self: start;
   justify-content: flex-end;
   gap: 0.25rem;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .tx-actions button {
-  padding: 0.2rem 0.4rem;
+  margin: -1px 0;
+  padding: 0 0.4rem;
   background: transparent;
   border: 1px solid transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
+  line-height: inherit;
   cursor: pointer;
 }
 

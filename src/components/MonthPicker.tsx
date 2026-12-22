@@ -8,6 +8,9 @@ type MonthPickerProps = {
 };
 
 const MONTH_INDEXES = Array.from({ length: 12 }, (_, index) => index);
+const YEAR_INDEXES = Array.from({ length: 10 }, (_, index) => index);
+
+type PickerMode = "months" | "years";
 
 export default function MonthPicker({
   month,
@@ -15,13 +18,24 @@ export default function MonthPicker({
   onChange,
 }: MonthPickerProps) {
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<PickerMode>("months");
   const [year, monthNumber] = month.split("-").map(Number);
   const [viewYear, setViewYear] = useState(year);
   const wrapper = useRef<HTMLDivElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
+  const decadeStart = Math.floor(viewYear / 10) * 10;
 
   function toggle() {
-    if (!open) setViewYear(year);
+    if (!open) {
+      setViewYear(year);
+      setMode("months");
+    }
     setOpen((value) => !value);
+  }
+
+  function shift(delta: -1 | 1) {
+    if (mode === "years") setViewYear(viewYear + delta * 10);
+    else setViewYear(viewYear + delta);
   }
 
   useEffect(() => {
@@ -43,6 +57,38 @@ export default function MonthPicker({
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const element = popover.current;
+    if (!element) return;
+
+    let accumulated = 0;
+
+    function onWheel(event: WheelEvent) {
+      const delta =
+        Math.abs(event.deltaX) > Math.abs(event.deltaY)
+          ? event.deltaX
+          : event.deltaY;
+
+      if (delta === 0) return;
+
+      event.preventDefault();
+      accumulated += delta;
+
+      if (Math.abs(accumulated) >= 40) {
+        const direction = accumulated > 0 ? 1 : -1;
+        if (mode === "years") setViewYear(viewYear + direction * 10);
+        else setViewYear(viewYear + direction);
+        accumulated = 0;
+      }
+    }
+
+    element.addEventListener("wheel", onWheel, { passive: false });
+
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [open, mode, viewYear]);
 
   const monthName = (index: number) =>
     new Intl.DateTimeFormat(locale, { month: "short" }).format(
@@ -68,6 +114,7 @@ export default function MonthPicker({
 
       {open && (
         <div
+          ref={popover}
           className="month-picker-popover"
           role="dialog"
           aria-label="Choose month"
@@ -75,38 +122,78 @@ export default function MonthPicker({
           <div className="month-picker-header">
             <button
               type="button"
-              onClick={() => setViewYear(viewYear - 1)}
-              aria-label="Previous year"
+              onClick={() => shift(-1)}
+              aria-label={
+                mode === "years" ? "Previous decade" : "Previous year"
+              }
             >
               ‹
             </button>
-            <span>{viewYear}</span>
+            {mode === "months" ? (
+              <button
+                type="button"
+                className="month-picker-year"
+                onClick={() => setMode("years")}
+                aria-label="Choose year"
+              >
+                {viewYear}
+              </button>
+            ) : (
+              <span>
+                {decadeStart} – {decadeStart + 9}
+              </span>
+            )}
             <button
               type="button"
-              onClick={() => setViewYear(viewYear + 1)}
-              aria-label="Next year"
+              onClick={() => shift(1)}
+              aria-label={mode === "years" ? "Next decade" : "Next year"}
             >
               ›
             </button>
           </div>
 
-          <div className="month-picker-grid">
-            {MONTH_INDEXES.map((index) => {
-              const selected = viewYear === year && index === monthNumber - 1;
+          {mode === "months" ? (
+            <div className="month-picker-grid">
+              {MONTH_INDEXES.map((index) => {
+                const selected =
+                  viewYear === year && index === monthNumber - 1;
 
-              return (
-                <button
-                  key={index}
-                  type="button"
-                  className={selected ? "is-selected" : undefined}
-                  aria-pressed={selected}
-                  onClick={() => pick(index)}
-                >
-                  {monthName(index)}
-                </button>
-              );
-            })}
-          </div>
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    className={selected ? "is-selected" : undefined}
+                    aria-pressed={selected}
+                    onClick={() => pick(index)}
+                  >
+                    {monthName(index)}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="month-picker-grid is-years">
+              {YEAR_INDEXES.map((index) => {
+                const option = decadeStart + index;
+                const selected = option === year;
+
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    className={selected ? "is-selected" : undefined}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setViewYear(option);
+                      setMode("months");
+                    }}
+                  >
+                    {option}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

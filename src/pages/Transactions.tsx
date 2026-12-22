@@ -1,4 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   getAccounts,
@@ -18,6 +25,7 @@ import {
 } from "../hooks/useTransactions";
 import { formatDateLabel } from "../lib/dates";
 import { formatMoney } from "../lib/format";
+import DatePicker from "../components/DatePicker";
 
 type TransactionsProps = {
   month: string;
@@ -51,68 +59,321 @@ function groupByDate(transactions: Transaction[]) {
 
   return [...groups.entries()]
     .sort(([a], [b]) => b.localeCompare(a))
-    .map(([date, items]) => ({ date, transactions: items }));
+    .map(([date, items]) => {
+      const categoryGroups = new Map<string, Transaction[]>();
+
+      for (const tx of items) {
+        const key =
+          tx.type === "transfer"
+            ? `transfer:${tx.id}`
+            : `${tx.type}:${tx.categoryId ?? tx.categoryName ?? "none"}`;
+        const existing = categoryGroups.get(key);
+
+        if (existing) existing.push(tx);
+        else categoryGroups.set(key, [tx]);
+      }
+
+      return { date, groups: [...categoryGroups.values()] };
+    });
+}
+
+function clampOffset(value: number, min: number, max: number) {
+  if (min > max) return (min + max) / 2;
+  return Math.min(Math.max(value, min), max);
+}
+
+function getDialogBounds(
+  element: HTMLElement,
+  offset: { x: number; y: number },
+) {
+  const rect = element.getBoundingClientRect();
+  const baseLeft = rect.left - offset.x;
+  const baseTop = rect.top - offset.y;
+  const margin = 8;
+
+  return {
+    minX: margin - baseLeft,
+    maxX: window.innerWidth - margin - rect.width - baseLeft,
+    minY: margin - baseTop,
+    maxY: window.innerHeight - margin - rect.height - baseTop,
+  };
+}
+
+type AnchorRect = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
+function toAnchorRect(element: HTMLElement): AnchorRect {
+  const rect = element.getBoundingClientRect();
+
+  return {
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
+type AmountRow = {
+  key: string;
+  id?: string;
+  amount: string;
+  accountId: string;
+  note: string;
+};
+
+let rowKeySeed = 0;
+
+function newRow(overrides?: Partial<Omit<AmountRow, "key">>): AmountRow {
+  rowKeySeed += 1;
+  return {
+    key: `row-${rowKeySeed}`,
+    amount: "",
+    accountId: "",
+    note: "",
+    ...overrides,
+  };
 }
 
 type TransactionDialogProps = {
   month: string;
+  locale: string;
+  anchor?: AnchorRect | null;
   accounts: Account[];
   categories: Category[];
-  transaction?: Transaction;
-  initial?: Transaction;
+  transactions?: Transaction[];
+  initial?: Transaction[];
   onClose: () => void;
-  onDuplicate?: (transaction: Transaction) => void;
-  onSubmit: (input: TransactionInput) => Promise<unknown>;
+  onDuplicate?: (transactions: Transaction[]) => void;
+  onCreate: (input: TransactionInput) => Promise<unknown>;
+  onUpdate?: (id: string, input: TransactionInput) => Promise<unknown>;
+  onDelete?: (id: string) => Promise<unknown>;
 };
 
 function TransactionDialog({
   month,
+  locale,
+  anchor,
   accounts,
   categories,
-  transaction,
+  transactions,
   initial,
   onClose,
   onDuplicate,
-  onSubmit,
+  onCreate,
+  onUpdate,
+  onDelete,
 }: TransactionDialogProps) {
-  const source = transaction ?? initial;
+  const isEditing = transactions !== undefined;
+  const sourceList = transactions ?? initial;
+  const source = sourceList?.[0];
 
   const [type, setType] = useState<TransactionType>(
     source?.type ?? "expense",
   );
+  const [rows, setRows] = useState<AmountRow[]>(() => {
+    if (sourceList && sourceList.length > 0 && source?.type !== "transfer") {
+      return sourceList.map((tx) =>
+        newRow({
+          id: isEditing ? tx.id : undefined,
+          amount: String(tx.amount),
+          accountId: tx.accountId,
+          note: tx.note,
+        }),
+      );
+    }
+    return [newRow()];
+  });
+  const [categoryId, setCategoryId] = useState(source?.categoryId ?? "");
   const [amount, setAmount] = useState(source ? String(source.amount) : "");
   const [accountId, setAccountId] = useState(source?.accountId ?? "");
-  const [categoryId, setCategoryId] = useState(source?.categoryId ?? "");
   const [toAccountId, setToAccountId] = useState(source?.toAccountId ?? "");
   const [date, setDate] = useState(
-    transaction?.date ?? (initial ? today() : defaultDate(month)),
+    isEditing
+      ? (source?.date ?? defaultDate(month))
+      : initial
+        ? today()
+        : defaultDate(month),
   );
   const [note, setNote] = useState(source?.note ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const positioned = useRef(false);
+  const drag = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  } | null>(null);
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+  useLayoutEffect(() => {
+    if (positioned.current || !anchor) return;
+
+    const element = dialogRef.current;
+    if (!element) return;
+
+    positioned.current = true;
+
+    const rect = element.getBoundingClientRect();
+    const margin = 8;
+    const gap = 10;
+    const spaceBelow =
+      window.innerHeight - anchor.top - anchor.height - gap - margin;
+    const spaceAbove = anchor.top - gap - margin;
+
+    let top: number;
+    if (rect.height <= spaceBelow) {
+      top = anchor.top + anchor.height + gap;
+    } else if (rect.height <= spaceAbove) {
+      top = anchor.top - gap - rect.height;
+    } else {
+      top = clampOffset(
+        rect.top,
+        margin,
+        window.innerHeight - margin - rect.height,
+      );
     }
 
-    document.addEventListener("keydown", onKeyDown);
+    const left = clampOffset(
+      anchor.left + anchor.width / 2 - rect.width / 2,
+      margin,
+      window.innerWidth - margin - rect.width,
+    );
 
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+    setOffset({ x: left - rect.left, y: top - rect.top });
+  }, [anchor]);
+
+  useEffect(() => {
+    function onResize() {
+      const element = dialogRef.current;
+      if (!element) return;
+
+      const bounds = getDialogBounds(element, offset);
+      setOffset((current) => ({
+        x: clampOffset(current.x, bounds.minX, bounds.maxX),
+        y: clampOffset(current.y, bounds.minY, bounds.maxY),
+      }));
+    }
+
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [offset]);
+
+  function onDragStart(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+
+    const element = dialogRef.current;
+    if (!element) return;
+
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: offset.x,
+      originY: offset.y,
+      ...getDialogBounds(element, offset),
+    };
+  }
+
+  function onDragMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+
+    setOffset({
+      x: clampOffset(
+        current.originX + event.clientX - current.startX,
+        current.minX,
+        current.maxX,
+      ),
+      y: clampOffset(
+        current.originY + event.clientY - current.startY,
+        current.minY,
+        current.maxY,
+      ),
+    });
+  }
+
+  function onDragEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    drag.current = null;
+  }
 
   // Derived defaults: no effects needed when lists load or type changes.
-  const selectedAccountId = accounts.some((a) => a.id === accountId)
-    ? accountId
-    : (accounts[0]?.id ?? "");
-
   const filteredCategories = categories.filter((c) => c.kind === type);
-  const selectedCategoryId = filteredCategories.some(
-    (c) => c.id === categoryId,
-  )
-    ? categoryId
-    : (filteredCategories[0]?.id ?? "");
 
+  function resolveAccountId(id: string) {
+    return accounts.some((a) => a.id === id) ? id : (accounts[0]?.id ?? "");
+  }
+
+  function resolveCategoryId(id: string) {
+    return filteredCategories.some((c) => c.id === id)
+      ? id
+      : (filteredCategories[0]?.id ?? "");
+  }
+
+  function updateRow(key: string, patch: Partial<Omit<AmountRow, "key">>) {
+    setRows((current) =>
+      current.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+    );
+  }
+
+  function addRow() {
+    setRows((current) => [...current, newRow()]);
+  }
+
+  function removeRow(key: string) {
+    setRows((current) =>
+      current.length > 1 ? current.filter((row) => row.key !== key) : current,
+    );
+  }
+
+  function handleTypeChange(next: TransactionType) {
+    if (next === type) return;
+
+    if (next === "transfer") {
+      const first = rows[0];
+      if (first) {
+        setAmount(first.amount);
+        setAccountId(first.accountId);
+        setNote(first.note);
+      }
+    } else if (type === "transfer") {
+      setRows((current) => {
+        const first = current[0];
+        if (!first) return [newRow({ amount, accountId, note })];
+        if (
+          current.length === 1 &&
+          first.amount === "" &&
+          first.accountId === "" &&
+          first.note === ""
+        ) {
+          return [{ ...first, amount, accountId, note }];
+        }
+        return current;
+      });
+    }
+
+    setType(next);
+  }
+
+  const selectedAccountId = resolveAccountId(accountId);
+  const selectedCategoryId = resolveCategoryId(categoryId);
   const otherAccounts = accounts.filter((a) => a.id !== selectedAccountId);
   const selectedToAccountId = otherAccounts.some((a) => a.id === toAccountId)
     ? toAccountId
@@ -127,6 +388,79 @@ function TransactionDialog({
       | null;
     const keepOpen = submitter?.value === "continue";
 
+    if (type !== "transfer") {
+      if (!selectedCategoryId) {
+        setError("Choose a category");
+        return;
+      }
+
+      const inputs: TransactionInput[] = [];
+
+      for (let index = 0; index < rows.length; index += 1) {
+        const row = rows[index];
+        const rowAmount = Number(row.amount);
+
+        if (!Number.isFinite(rowAmount) || rowAmount <= 0) {
+          setError(`Row ${index + 1}: enter an amount greater than 0`);
+          return;
+        }
+
+        const rowAccountId = resolveAccountId(row.accountId);
+        if (!rowAccountId) {
+          setError("Create an account first");
+          return;
+        }
+
+        inputs.push({
+          type,
+          amount: rowAmount,
+          accountId: rowAccountId,
+          categoryId: selectedCategoryId,
+          toAccountId: null,
+          date,
+          note: row.note.trim(),
+        });
+      }
+
+      setSaving(true);
+
+      try {
+        if (isEditing) {
+          const savedIds = new Set(rows.map((row) => row.id));
+          for (const old of transactions ?? []) {
+            if (!savedIds.has(old.id)) {
+              await onDelete?.(old.id);
+            }
+          }
+
+          for (let index = 0; index < rows.length; index += 1) {
+            if (rows[index].id) {
+              await onUpdate?.(rows[index].id as string, inputs[index]);
+            } else {
+              await onCreate(inputs[index]);
+            }
+          }
+        } else {
+          for (const input of inputs) {
+            await onCreate(input);
+          }
+        }
+
+        if (keepOpen) {
+          setRows([newRow()]);
+          setSaving(false);
+        } else {
+          onClose();
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Could not save transaction",
+        );
+        setSaving(false);
+      }
+      return;
+    }
+
     const amountValue = Number(amount);
     if (!Number.isFinite(amountValue) || amountValue <= 0) {
       setError("Enter an amount greater than 0");
@@ -138,22 +472,17 @@ function TransactionDialog({
       return;
     }
 
-    if (type === "transfer" && !selectedToAccountId) {
+    if (!selectedToAccountId) {
       setError("Choose a destination account");
       return;
     }
 
-    if (type !== "transfer" && !selectedCategoryId) {
-      setError("Choose a category");
-      return;
-    }
-
-    const input: TransactionInput = {
+    const transferInput: TransactionInput = {
       type,
       amount: amountValue,
       accountId: selectedAccountId,
-      categoryId: type === "transfer" ? null : selectedCategoryId,
-      toAccountId: type === "transfer" ? selectedToAccountId : null,
+      categoryId: null,
+      toAccountId: selectedToAccountId,
       date,
       note: note.trim(),
     };
@@ -161,7 +490,11 @@ function TransactionDialog({
     setSaving(true);
 
     try {
-      await onSubmit(input);
+      if (isEditing && source?.id) {
+        await onUpdate?.(source.id, transferInput);
+      } else {
+        await onCreate(transferInput);
+      }
 
       if (keepOpen) {
         setAmount("");
@@ -179,19 +512,29 @@ function TransactionDialog({
   }
 
   return (
-    <div className="dialog-backdrop" role="presentation" onClick={onClose}>
+    <div
+      className="dialog-backdrop"
+      role="presentation"
+      onDoubleClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div
+        ref={dialogRef}
         className="dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={transaction ? "Edit transaction" : "Add transaction"}
-        onClick={(event) => event.stopPropagation()}
+        aria-label={isEditing ? "Edit transaction" : "Add transaction"}
+        style={{ left: offset.x, top: offset.y }}
       >
-        <div className="dialog-header">
-          <h2>{transaction ? "Edit transaction" : "Add transaction"}</h2>
-          <button type="button" onClick={onClose} aria-label="Close">
-            ×
-          </button>
+        <div
+          className="dialog-header"
+          onPointerDown={onDragStart}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+          onPointerCancel={onDragEnd}
+        >
+          <h2>{isEditing ? "Edit transaction" : "Add transaction"}</h2>
         </div>
 
         <form className="tx-form" onSubmit={handleSubmit}>
@@ -199,7 +542,7 @@ function TransactionDialog({
             aria-label="Type"
             value={type}
             onChange={(event) =>
-              setType(event.target.value as TransactionType)
+              handleTypeChange(event.target.value as TransactionType)
             }
           >
             <option value="expense">Expense</option>
@@ -207,47 +550,11 @@ function TransactionDialog({
             <option value="transfer">Transfer</option>
           </select>
 
-          <input
-            type="number"
-            step="0.01"
-            min="0"
-            placeholder="Amount"
-            aria-label="Amount"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            autoFocus
-            required
-          />
+          <DatePicker value={date} locale={locale} onChange={setDate} />
 
-          <select
-            aria-label="Account"
-            value={selectedAccountId}
-            onChange={(event) => setAccountId(event.target.value)}
-          >
-            {accounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.name}
-              </option>
-            ))}
-          </select>
-
-          {type === "transfer" ? (
+          {type !== "transfer" && (
             <select
-              aria-label="Destination account"
-              value={selectedToAccountId}
-              onChange={(event) => setToAccountId(event.target.value)}
-            >
-              {otherAccounts.length === 0 && (
-                <option value="">No other account</option>
-              )}
-              {otherAccounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <select
+              className="full"
               aria-label="Category"
               value={selectedCategoryId}
               onChange={(event) => setCategoryId(event.target.value)}
@@ -263,22 +570,128 @@ function TransactionDialog({
             </select>
           )}
 
-          <input
-            type="date"
-            aria-label="Date"
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
-            required
-          />
+          {type === "transfer" ? (
+            <div className="tx-transfer">
+              <div className="tx-transfer-row">
+                <select
+                  aria-label="Account"
+                  value={selectedAccountId}
+                  onChange={(event) => setAccountId(event.target.value)}
+                >
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name}
+                    </option>
+                  ))}
+                </select>
 
-          <input
-            type="text"
-            className="full"
-            placeholder="Note (optional)"
-            aria-label="Note"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-          />
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Amount"
+                  aria-label="Amount"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  autoFocus
+                  required
+                />
+
+                <select
+                  aria-label="Destination account"
+                  value={selectedToAccountId}
+                  onChange={(event) => setToAccountId(event.target.value)}
+                >
+                  {otherAccounts.length === 0 && (
+                    <option value="">No other account</option>
+                  )}
+                  {otherAccounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <input
+                type="text"
+                className="tx-transfer-note"
+                placeholder="Note (optional)"
+                aria-label="Note"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            </div>
+          ) : (
+            <div className="tx-rows">
+              {rows.map((row, index) => {
+                const rowAccountId = resolveAccountId(row.accountId);
+                const showRemove = rows.length > 1;
+
+                return (
+                  <div
+                    key={row.key}
+                    className={`tx-amount-row${showRemove ? " has-remove" : ""}`}
+                  >
+                    <select
+                      aria-label={`Account row ${index + 1}`}
+                      value={rowAccountId}
+                      onChange={(event) =>
+                        updateRow(row.key, { accountId: event.target.value })
+                      }
+                    >
+                      {accounts.length === 0 && (
+                        <option value="">No account</option>
+                      )}
+                      {accounts.map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="Amount"
+                      aria-label={`Amount row ${index + 1}`}
+                      value={row.amount}
+                      onChange={(event) =>
+                        updateRow(row.key, { amount: event.target.value })
+                      }
+                      autoFocus={index === 0}
+                    />
+
+                    <input
+                      type="text"
+                      placeholder="Note (optional)"
+                      aria-label={`Note row ${index + 1}`}
+                      value={row.note}
+                      onChange={(event) =>
+                        updateRow(row.key, { note: event.target.value })
+                      }
+                    />
+
+                    {showRemove && (
+                      <button
+                        type="button"
+                        className="tx-remove-row"
+                        onClick={() => removeRow(row.key)}
+                        aria-label={`Remove row ${index + 1}`}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+
+              <button type="button" className="tx-add-row" onClick={addRow}>
+                + Add row
+              </button>
+            </div>
+          )}
 
           {error && (
             <p className="tx-error" role="alert">
@@ -290,7 +703,7 @@ function TransactionDialog({
             <button type="button" onClick={onClose}>
               Cancel
             </button>
-            {!transaction && (
+            {!isEditing && (
               <button
                 type="submit"
                 name="intent"
@@ -300,16 +713,16 @@ function TransactionDialog({
                 Continue
               </button>
             )}
-            {transaction && (
+            {isEditing && (
               <button
                 type="button"
-                onClick={() => onDuplicate?.(transaction)}
+                onClick={() => onDuplicate?.(transactions)}
               >
                 Duplicate
               </button>
             )}
             <button type="submit" name="intent" value="add" disabled={saving}>
-              {saving ? "Saving…" : transaction ? "Save" : "Add"}
+              {saving ? "Saving…" : isEditing ? "Save" : "Add"}
             </button>
           </div>
         </form>
@@ -338,19 +751,22 @@ export default function Transactions({ month }: TransactionsProps) {
   const locale = settings.data?.locale ?? "en-IN";
 
   const [adding, setAdding] = useState(false);
-  const [duplicateOf, setDuplicateOf] = useState<Transaction | null>(null);
-  const [editing, setEditing] = useState<Transaction | null>(null);
+  const [duplicateOf, setDuplicateOf] = useState<Transaction[] | null>(null);
+  const [editing, setEditing] = useState<Transaction[] | null>(null);
+  const [anchor, setAnchor] = useState<AnchorRect | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const accounts = accountsQuery.data ?? [];
   const categories = categoriesQuery.data ?? [];
   const groups = groupByDate(transactionsQuery.data ?? []);
 
-  async function handleDelete(id: string) {
+  async function handleDelete(ids: string[]) {
     setError(null);
 
     try {
-      await deleteTx.mutateAsync(id);
+      for (const id of ids) {
+        await deleteTx.mutateAsync(id);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not delete transaction",
@@ -383,43 +799,61 @@ export default function Transactions({ month }: TransactionsProps) {
                 </h3>
 
                 <div className="tx-day-list">
-                  {group.transactions.map((tx) => (
-                    <div key={tx.id} className="tx-row">
-                      <span>
-                        {tx.accountName}
-                        {tx.type === "transfer"
-                          ? ` → ${tx.toAccountName}`
-                          : ""}
-                      </span>
-                      <span>
-                        {tx.categoryName ??
-                          (tx.type === "transfer" ? "Transfer" : "—")}
-                      </span>
-                      <span className="tx-note">{tx.note || "—"}</span>
-                      <span
-                        className={`tx-amount ${
-                          tx.type === "income"
-                            ? "text-income"
-                            : tx.type === "expense"
-                              ? "text-expense"
-                              : ""
-                        }`}
-                      >
-                        {tx.type === "income"
-                          ? "+"
-                          : tx.type === "expense"
-                            ? "−"
-                            : ""}
-                        {formatMoney(tx.amount, currency, locale)}
-                      </span>
+                  {group.groups.map((txGroup) => (
+                    <div key={txGroup[0].id} className="tx-row">
+                      <div className="tx-lines">
+                        {txGroup.map((tx, index) => (
+                          <div key={tx.id} className="tx-line">
+                            <span>
+                              {tx.accountName}
+                              {tx.type === "transfer"
+                                ? ` → ${tx.toAccountName}`
+                                : ""}
+                            </span>
+                            <span>
+                              {index === 0
+                                ? (tx.categoryName ??
+                                  (tx.type === "transfer"
+                                    ? "Transfer"
+                                    : "—"))
+                                : ""}
+                            </span>
+                            <span className="tx-note">{tx.note || "—"}</span>
+                            <span
+                              className={`tx-amount ${
+                                tx.type === "income"
+                                  ? "text-income"
+                                  : tx.type === "expense"
+                                    ? "text-expense"
+                                    : ""
+                              }`}
+                            >
+                              {tx.type === "income"
+                                ? "+"
+                                : tx.type === "expense"
+                                  ? "−"
+                                  : ""}
+                              {formatMoney(tx.amount, currency, locale)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                       <span className="tx-actions">
-                        <button type="button" onClick={() => setEditing(tx)}>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            setAnchor(toAnchorRect(event.currentTarget));
+                            setEditing(txGroup);
+                          }}
+                        >
                           Edit
                         </button>
                         <button
                           type="button"
                           className="danger"
-                          onClick={() => handleDelete(tx.id)}
+                          onClick={() =>
+                            handleDelete(txGroup.map((tx) => tx.id))
+                          }
                           disabled={deleteTx.isPending}
                         >
                           Delete
@@ -437,41 +871,52 @@ export default function Transactions({ month }: TransactionsProps) {
         type="button"
         className="fab"
         aria-label="Add transaction"
-        onClick={() => {
+        onClick={(event) => {
+          setAnchor(toAnchorRect(event.currentTarget));
           setDuplicateOf(null);
           setAdding(true);
         }}
       >
-        +
+        Add Transaction
       </button>
 
       {adding && (
         <TransactionDialog
           month={month}
+          locale={locale}
+          anchor={anchor}
           initial={duplicateOf ?? undefined}
           accounts={accounts}
           categories={categories}
           onClose={() => {
             setAdding(false);
             setDuplicateOf(null);
+            setAnchor(null);
           }}
-          onSubmit={(input) => createTx.mutateAsync(input)}
+          onCreate={(input) => createTx.mutateAsync(input)}
         />
       )}
 
       {editing && (
         <TransactionDialog
           month={month}
-          transaction={editing}
+          locale={locale}
+          anchor={anchor}
+          transactions={editing}
           accounts={accounts}
           categories={categories}
-          onClose={() => setEditing(null)}
-          onDuplicate={(tx) => {
+          onClose={() => {
             setEditing(null);
-            setDuplicateOf(tx);
+            setAnchor(null);
+          }}
+          onDuplicate={(txs) => {
+            setEditing(null);
+            setDuplicateOf(txs);
             setAdding(true);
           }}
-          onSubmit={(input) => updateTx.mutateAsync({ id: editing.id, input })}
+          onCreate={(input) => createTx.mutateAsync(input)}
+          onUpdate={(id, input) => updateTx.mutateAsync({ id, input })}
+          onDelete={(id) => deleteTx.mutateAsync(id)}
         />
       )}
     </section>
